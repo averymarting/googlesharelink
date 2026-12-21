@@ -28,7 +28,7 @@ concurrency:
 jobs:
   collect:
     name: Start Android emulator and collect share links
-    runs-on: ubuntu-24.04
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     env:
@@ -67,27 +67,6 @@ jobs:
                   raise SystemExit("TARGET_URL is not a valid HTTP(S) URL")
           print("Inputs validated.")
           PY
-
-      - name: Prepare KVM hardware acceleration
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "=== Checking Linux KVM availability ==="
-          if [ ! -e /dev/kvm ]; then
-            echo "::error::This GitHub-hosted runner does not expose /dev/kvm. The x86_64 Android emulator cannot start without hardware acceleration."
-            echo "Runner details:"
-            uname -a
-            lscpu | grep -E 'Architecture|Virtualization|Model name' || true
-            exit 1
-          fi
-          sudo chmod 666 /dev/kvm
-          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
-            echo "::error::/dev/kvm exists but is not readable and writable after permission setup."
-            ls -l /dev/kvm || true
-            exit 1
-          fi
-          echo "KVM is ready:"
-          ls -l /dev/kvm
 
       - name: Boot Android emulator and run ADB automation
         uses: reactivecircus/android-emulator-runner@v2
