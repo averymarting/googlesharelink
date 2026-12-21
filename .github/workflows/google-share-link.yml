@@ -36,6 +36,8 @@ jobs:
       TARGET_LINKS: ${{ inputs.target_links }}
       MAX_ATTEMPTS: ${{ inputs.max_attempts }}
       MAX_DUPLICATE_STREAK: "3"
+      DISPLAY: ":99"
+      SCREEN_WAIT_SECONDS: "1200"
 
     steps:
       - name: Check out repository
@@ -71,6 +73,68 @@ jobs:
           print("Inputs validated.")
           PY
 
+      - name: Install remote Android screen tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb x11vnc novnc
+          ARCH="$(dpkg --print-architecture)"
+          if [[ "$ARCH" != "amd64" ]]; then
+            echo "::error::Remote screen setup currently supports amd64 runners only."
+            exit 1
+          fi
+          curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          sudo install -m 0755 /tmp/cloudflared /usr/local/bin/cloudflared
+          command -v websockify
+          command -v x11vnc
+          command -v cloudflared
+
+      - name: Start protected browser screen tunnel
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          Xvfb "$DISPLAY" -screen 0 1280x800x24 -ac +extension RANDR >/tmp/xvfb.log 2>&1 &
+          echo $! > /tmp/xvfb.pid
+          for i in $(seq 1 20); do
+            if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          xdpyinfo -display "$DISPLAY" >/dev/null
+          VNC_PASSWORD="$(tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom | head -c 8)"
+          printf '%s' "$VNC_PASSWORD" >/tmp/vnc-password
+          chmod 600 /tmp/vnc-password
+          x11vnc -display "$DISPLAY" -rfbauth /tmp/vnc-password -rfbport 5900 -localhost -forever -shared -noxdamage >/tmp/x11vnc.log 2>&1 &
+          echo $! > /tmp/x11vnc.pid
+          for i in $(seq 1 20); do
+            if (echo >/dev/tcp/127.0.0.1/5900) >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
+          echo $! > /tmp/websockify.pid
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:6080/vnc.html >/dev/null
+          cloudflared tunnel --no-autoupdate --url http://127.0.0.1:6080 >/tmp/cloudflared.log 2>&1 &
+          echo $! > /tmp/cloudflared.pid
+          TUNNEL_URL=""
+          for i in $(seq 1 60); do
+            TUNNEL_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cloudflared.log | head -n 1 || true)"
+            if [[ -n "$TUNNEL_URL" ]]; then break; fi
+            sleep 2
+          done
+          if [[ -z "$TUNNEL_URL" ]]; then
+            echo "::error::Could not establish the temporary screen tunnel."
+            cat /tmp/cloudflared.log
+            exit 1
+          fi
+          echo
+          echo "=============================================================="
+          echo "ANDROID SCREEN LINK (open in your browser):"
+          echo "${TUNNEL_URL}/vnc.html?autoconnect=true&resize=scale"
+          echo "VNC PASSWORD: $VNC_PASSWORD"
+          echo "The screen link is temporary and works only while this job runs."
+          echo "=============================================================="
+          echo
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -90,7 +154,7 @@ jobs:
           cores: 2
           disable-linux-hw-accel: false
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash .github/scripts/run-share-link.sh
 
       - name: Upload collected links
@@ -103,3 +167,12 @@ jobs:
             share-link-run.txt
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Stop temporary screen services
+        if: always()
+        shell: bash
+        run: |
+          for f in /tmp/cloudflared.pid /tmp/websockify.pid /tmp/x11vnc.pid /tmp/xvfb.pid; do
+            if [[ -f "$f" ]]; then kill "$(cat "$f")" 2>/dev/null || true; fi
+          done
+          rm -f /tmp/vnc-password
