@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       target_links:
-        description: "Use 1: Google generates one stable short link per page"
+        description: "Maximum links to collect; one page may have only one stable link"
         required: true
         default: "1"
         type: string
