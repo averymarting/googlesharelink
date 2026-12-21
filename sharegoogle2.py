@@ -78,39 +78,39 @@ def start_failed(output):
     )
 
 
-def open_url(url):
-    """Open URLs strictly in the Google app; never use Chrome or another browser."""
-    if not url.startswith(("https://", "http://")):
-        print("[-] URL launch requires an HTTP(S) URL.", flush=True)
+def open_url(query):
+    """Submit a query/URL to Google Search app only (no browser intents)."""
+    if not query.strip():
+        print("[-] Empty Google Search query.", flush=True)
         return False
 
     if not package_installed(PACKAGE):
         print(f"[-] Required Google app package is not installed: {PACKAGE}", flush=True)
         return False
 
-    # Explicitly constrain the VIEW intent to the Google app. Do not fall back
-    # to Android's resolver, Chrome, or any other browser.
+    # Google Search does not expose a generic HTTP(S) VIEW handler on this
+    # emulator. Use its WEB_SEARCH action and explicitly target the Google app.
     result = adb(
         "shell", "am", "start", "-W",
-        "-a", "android.intent.action.VIEW",
-        "-d", url,
+        "-a", "android.intent.action.WEB_SEARCH",
         "-p", PACKAGE,
+        "--es", "query", query,
     )
     output = (result.stdout or "") + (result.stderr or "")
     print(output.strip(), flush=True)
 
     if result.returncode != 0 or start_failed(output):
-        print("[-] Google app rejected the URL. No browser fallback will be attempted.", flush=True)
+        print("[-] Google app rejected the WEB_SEARCH request. Browser fallback is disabled.", flush=True)
         return False
 
     time.sleep(1)
     focused = adb("shell", "dumpsys", "activity", "activities")
     focus_text = (focused.stdout or "") + (focused.stderr or "")
     if PACKAGE not in focus_text and not ("Status: ok" in output or "Activity:" in output):
-        print("[-] Could not confirm that the Google app opened the URL.", flush=True)
+        print("[-] Could not confirm that Google app received the search request.", flush=True)
         return False
 
-    print("[+] URL opened using the Google app.", flush=True)
+    print("[+] Search request sent to the Google app.", flush=True)
     return True
 
 
@@ -186,11 +186,18 @@ def find_node(root, patterns):
     return None
 
 
-def find_result_node(root, query, min_y=300):
-    """First on-screen node containing the query text, below the search bar."""
-    q = query.lower()
+def find_result_node(root, query, min_y=250):
+    """Find a Google result matching the query or URL hostname."""
+    candidates = [query.lower()]
+    if query.startswith(("https://", "http://")):
+        parsed = urllib.parse.urlparse(query)
+        if parsed.netloc:
+            candidates.insert(0, parsed.netloc.lower().removeprefix("www."))
     for label, desc, b in labelled_nodes(root):
-        if b[1] >= min_y and (q in label.lower() or q in desc.lower()):
+        if b[1] < min_y:
+            continue
+        haystack = (label + " " + desc).lower()
+        if any(candidate and candidate in haystack for candidate in candidates):
             return b
     return None
 
@@ -227,12 +234,7 @@ def open_result(query):
 
     debug_screen("results page")
 
-    # Fallback for domain-style queries: open the site directly
-    if "." in query and " " not in query:
-        print("[!] Result not found, opening the site directly...", flush=True)
-        if open_url("https://" + query):
-            time.sleep(WAIT_AFTER_OPEN)
-            return True
+    print("[-] Matching result was not found in the Google app results.", flush=True)
     return False
 
 
@@ -338,22 +340,16 @@ def get_clipboard():
 def search_and_copy(query):
     print(f"\\n[+] Opening target: {query}", flush=True)
 
-    # A URL supplied in the Actions form is opened directly. Search phrases
-    # continue to use Google Search and the existing result-selection logic.
-    if query.startswith(("https://", "http://")):
-        if not open_url(query):
-            print("[-] Target URL launch failed.", flush=True)
-            return None
-        time.sleep(WAIT_AFTER_OPEN)
-    else:
-        search_url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(query)
-        if not open_url(search_url):
-            print("[-] Search launch failed.", flush=True)
-            return None
-        time.sleep(WAIT_AFTER_SEARCH)
-        if not find_node(dump_ui(), SHARE_PATTERNS) and not open_result(query):
-            print("[-] Could not open the search result.", flush=True)
-            return None
+    # Always submit the target to Google Search app using WEB_SEARCH.
+    # For URL targets, select the matching result to open it in Google's
+    # in-app experience before invoking Share.
+    if not open_url(query):
+        print("[-] Google app search request failed.", flush=True)
+        return None
+    time.sleep(WAIT_AFTER_SEARCH)
+    if not find_node(dump_ui(), SHARE_PATTERNS) and not open_result(query):
+        print("[-] Could not open the target result inside the Google app.", flush=True)
+        return None
 
     # Open the Android share sheet, read its visible URL, then copy it.
     if not tap_share():
