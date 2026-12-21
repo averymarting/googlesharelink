@@ -400,6 +400,10 @@ def main():
     print("[+] Google app found." if USE_PACKAGE
           else "[!] Google app not installed, using default browser.", flush=True)
 
+    # Always create links.txt so the workflow can publish a downloadable file,
+    # even when the current run captures zero links.
+    OUTPUT_FILE.touch(exist_ok=True)
+
     saved = set()
     if OUTPUT_FILE.exists():
         saved.update(OUTPUT_FILE.read_text().splitlines())
