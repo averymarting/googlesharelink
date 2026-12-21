@@ -57,4 +57,18 @@ if ! adb -s "$ANDROID_SERIAL" shell pm path "$GOOGLE_PACKAGE" | grep -q '^packag
   exit 1
 fi
 
+echo
+echo "=== Manual Google sign-in window ==="
+WAIT_SECONDS="${SCREEN_WAIT_SECONDS:-1200}"
+echo "The Android screen is available through the temporary browser link printed earlier in this job's logs."
+echo "Open that link, enter the VNC password, and complete Google sign-in in the Google app."
+echo "Do not share the screen link or password with anyone."
+echo "Automation will continue automatically after ${WAIT_SECONDS} seconds."
+for remaining in $(seq "$WAIT_SECONDS" -1 1); do
+  if (( remaining % 60 == 0 )); then
+    echo "Sign-in time remaining: $((remaining / 60)) minute(s)"
+  fi
+  sleep 1
+done
+echo "Manual sign-in window ended. Continuing Google app automation."
 python -u sharegoogle2.py
