@@ -79,8 +79,8 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
-          target: google_apis
-          avd-name: google-share-link-api30
+          target: google_apis_playstore
+          avd-name: google-share-link-playstore-api30
           force-avd-creation: true
           emulator-port: 5554
           emulator-boot-timeout: 600
