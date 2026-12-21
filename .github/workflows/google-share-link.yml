@@ -28,7 +28,7 @@ concurrency:
 jobs:
   collect:
     name: Start Android emulator and collect share links
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
 
     env:
@@ -68,22 +68,26 @@ jobs:
           print("Inputs validated.")
           PY
 
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - name: Boot Android emulator and run ADB automation
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: google_apis_playstore
+          api-level: 30
           arch: x86_64
-          profile: pixel_2
-          avd-name: google-share-link-api34
+          target: google_apis
+          avd-name: google-share-link-api30
           force-avd-creation: true
           emulator-port: 5554
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 600
           cores: 2
-          ram-size: 2048M
           disable-linux-hw-accel: false
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             set -euo pipefail
             echo "=== ADB device inventory ==="
