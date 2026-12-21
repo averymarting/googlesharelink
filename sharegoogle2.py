@@ -79,53 +79,39 @@ def start_failed(output):
 
 
 def open_url(url):
-    """Open a URL in an available browser; prefer Chrome, then Android's resolver.
-
-    The Google Search app package can be installed without exposing a VIEW
-    activity for arbitrary URLs. Do not treat package installation as proof
-    that it can open links.
-    """
+    """Open URLs strictly in the Google app; never use Chrome or another browser."""
     if not url.startswith(("https://", "http://")):
         print("[-] URL launch requires an HTTP(S) URL.", flush=True)
         return False
 
-    # Prefer Chrome when present. Otherwise let Android resolve the URL to an
-    # installed browser. This is necessary on Google APIs emulator images
-    # where Google Search does not register a general VIEW handler.
-    candidates = []
-    chrome = adb("shell", "pm", "path", "com.android.chrome")
-    if chrome.returncode == 0 and "package:" in ((chrome.stdout or "") + (chrome.stderr or "")):
-        candidates.append(("Chrome", ["-p", "com.android.chrome"]))
-    candidates.append(("default browser", []))
+    if not package_installed(PACKAGE):
+        print(f"[-] Required Google app package is not installed: {PACKAGE}", flush=True)
+        return False
 
-    for label, package_args in candidates:
-        result = adb(
-            "shell", "am", "start", "-W",
-            "-a", "android.intent.action.VIEW",
-            "-d", url,
-            *package_args,
-        )
-        output = (result.stdout or "") + (result.stderr or "")
-        print(output.strip(), flush=True)
-        if result.returncode == 0 and not start_failed(output):
-            # Give Android a moment to finish resolving and launching.
-            time.sleep(1)
-            focused = adb("shell", "dumpsys", "activity", "activities")
-            focus_text = (focused.stdout or "") + (focused.stderr or "")
-            if any(name in focus_text for name in ("com.android.chrome", "com.google.android")):
-                print(f"[+] URL opened with {label}.", flush=True)
-                return True
-            # Activity Manager can report Status: ok even if the task is still
-            # transitioning; accept a successful start unless it explicitly
-            # reports a launch failure.
-            if "Status: ok" in output or "Activity:" in output:
-                print(f"[+] URL launch accepted by {label}.", flush=True)
-                return True
+    # Explicitly constrain the VIEW intent to the Google app. Do not fall back
+    # to Android's resolver, Chrome, or any other browser.
+    result = adb(
+        "shell", "am", "start", "-W",
+        "-a", "android.intent.action.VIEW",
+        "-d", url,
+        "-p", PACKAGE,
+    )
+    output = (result.stdout or "") + (result.stderr or "")
+    print(output.strip(), flush=True)
 
-        print(f"[!] {label} could not open the URL; trying next resolver.", flush=True)
+    if result.returncode != 0 or start_failed(output):
+        print("[-] Google app rejected the URL. No browser fallback will be attempted.", flush=True)
+        return False
 
-    print("[-] No installed browser accepted the URL.", flush=True)
-    return False
+    time.sleep(1)
+    focused = adb("shell", "dumpsys", "activity", "activities")
+    focus_text = (focused.stdout or "") + (focused.stderr or "")
+    if PACKAGE not in focus_text and not ("Status: ok" in output or "Activity:" in output):
+        print("[-] Could not confirm that the Google app opened the URL.", flush=True)
+        return False
+
+    print("[+] URL opened using the Google app.", flush=True)
+    return True
 
 
 def press_back(times=1):
@@ -397,8 +383,9 @@ def main():
     check_device()
 
     USE_PACKAGE = package_installed(PACKAGE)
-    print("[+] Google app found." if USE_PACKAGE
-          else "[!] Google app not installed, using default browser.", flush=True)
+    if not USE_PACKAGE:
+        raise RuntimeError(f"Required Google app is not installed: {PACKAGE}. Browser fallback is disabled.")
+    print("[+] Google app found; browser fallback is disabled.", flush=True)
 
     # Always create links.txt so the workflow can publish a downloadable file,
     # even when the current run captures zero links.
