@@ -78,7 +78,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb x11vnc novnc
+          sudo apt-get install -y xvfb x11vnc novnc websockify
           ARCH="$(dpkg --print-architecture)"
           if [[ "$ARCH" != "amd64" ]]; then
             echo "::error::Remote screen setup currently supports amd64 runners only."
@@ -101,7 +101,7 @@ jobs:
             sleep 1
           done
           xdpyinfo -display "$DISPLAY" >/dev/null
-          VNC_PASSWORD="$(tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom | head -c 8)"
+          VNC_PASSWORD="$(openssl rand -hex 4)"
           printf '%s' "$VNC_PASSWORD" >/tmp/vnc-password
           chmod 600 /tmp/vnc-password
           x11vnc -display "$DISPLAY" -rfbauth /tmp/vnc-password -rfbport 5900 -localhost -forever -shared -noxdamage >/tmp/x11vnc.log 2>&1 &
