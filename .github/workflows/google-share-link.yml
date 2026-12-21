@@ -28,7 +28,7 @@ concurrency:
 jobs:
   collect:
     name: Start Android emulator and collect share links
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
 
     env:
@@ -73,7 +73,7 @@ jobs:
         with:
           api-level: 34
           target: google_apis_playstore
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_2
           avd-name: google-share-link-api34
           force-avd-creation: true
