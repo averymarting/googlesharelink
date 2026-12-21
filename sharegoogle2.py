@@ -437,7 +437,7 @@ def main():
         press_back(2)
         time.sleep(2)
 
-    print(f"\n[+] Collected {new_links} new link(s) in {attempts} attempt(s).", flush=True)
+    print(f"\n[+] Collected {new_links} new link(s) in {attempts} attempt(s).", flush=True)\n    Path("share-link-run.txt").write_text(\n        f"Target: {QUERY}\\nRequested new links: {TARGET_LINKS}\\n"\n        f"New links saved: {new_links}\\nAttempts used: {attempts}\\n"\n        f"Output file: {OUTPUT_FILE.resolve()}\\n",\n        encoding="utf-8",\n    )
 
     print("\n[+] COMPLETED!", flush=True)
     print("[+] File:", OUTPUT_FILE.resolve())
