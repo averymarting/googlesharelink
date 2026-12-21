@@ -88,43 +88,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            echo "=== ADB device inventory ==="
-            adb devices -l
-            DEVICE="$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')"
-            if [ -z "$DEVICE" ]; then
-              echo "::error::Android emulator is not connected to ADB."
-              adb devices -l
-              exit 1
-            fi
-            export ANDROID_SERIAL="$DEVICE"
-            echo "Using Android device: $ANDROID_SERIAL"
-
-            for attempt in $(seq 1 90); do
-              BOOTED="$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-              if [ "$BOOTED" = "1" ]; then
-                break
-              fi
-              echo "Waiting for Android boot ($attempt/90)..."
-              sleep 5
-            done
-
-            BOOTED="$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            if [ "$BOOTED" != "1" ]; then
-              echo "::error::Android emulator did not finish booting."
-              adb devices -l
-              adb -s "$ANDROID_SERIAL" logcat -d -t 250 || true
-              exit 1
-            fi
-
-            adb -s "$ANDROID_SERIAL" shell settings put global window_animation_scale 0
-            adb -s "$ANDROID_SERIAL" shell settings put global transition_animation_scale 0
-            adb -s "$ANDROID_SERIAL" shell settings put global animator_duration_scale 0
-
-            echo "=== Verify Google app package ==="
-            adb -s "$ANDROID_SERIAL" shell pm path com.google.android.googlequicksearchbox
-            python -u sharegoogle2.py
+          script: bash .github/scripts/run-share-link.sh
 
       - name: Upload collected links
         if: always()
