@@ -385,7 +385,7 @@ def get_clipboard():
 # Main flow
 # --------------------------------------------------------------------------
 def search_and_copy(query):
-    print(f"\\n[+] Opening target in Google app only: {query}", flush=True)
+    print(f"\n[+] Opening target in Google app only: {query}", flush=True)
     if not open_url(query):
         print("[-] Google app search request failed.", flush=True)
         return None
