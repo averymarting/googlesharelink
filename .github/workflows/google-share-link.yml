@@ -46,6 +46,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate Python syntax
+        run: python -m py_compile sharegoogle2.py
+
       - name: Validate workflow inputs
         shell: bash
         run: |
