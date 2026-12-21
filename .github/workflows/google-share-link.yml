@@ -1,0 +1,95 @@
+name: Google Share Link Collector
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "URL to open and share (or a Google search phrase)"
+        required: true
+        type: string
+      target_links:
+        description: "Number of NEW unique share.google links to collect (1-100)"
+        required: true
+        default: "1"
+        type: string
+      max_attempts:
+        description: "Maximum attempts before stopping"
+        required: true
+        default: "15"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: google-share-link-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Start Android emulator and collect share links
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      TARGET_URL: ${{ inputs.target_url }}
+      TARGET_LINKS: ${{ inputs.target_links }}
+      MAX_ATTEMPTS: ${{ inputs.max_attempts }}
+      MAX_DUPLICATE_STREAK: "3"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate workflow inputs
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          target = os.environ["TARGET_URL"].strip()
+          count = int(os.environ["TARGET_LINKS"])
+          attempts = int(os.environ["MAX_ATTEMPTS"])
+          if not target:
+              raise SystemExit("TARGET_URL cannot be empty")
+          if count < 1 or count > 100:
+              raise SystemExit("TARGET_LINKS must be between 1 and 100")
+          if attempts < 1 or attempts > 300:
+              raise SystemExit("MAX_ATTEMPTS must be between 1 and 300")
+          if target.startswith(("http://", "https://")):
+              parsed = urlparse(target)
+              if not parsed.netloc:
+                  raise SystemExit("TARGET_URL is not a valid HTTP(S) URL")
+          print("Inputs validated.")
+          PY
+
+      - name: Boot Android emulator and run ADB automation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb devices
+            adb shell getprop sys.boot_completed
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            python -u sharegoogle2.py
+
+      - name: Upload collected links
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-share-links-${{ github.run_number }}
+          path: links.txt
+          if-no-files-found: warn
+          retention-days: 30
