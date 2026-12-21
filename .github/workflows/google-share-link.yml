@@ -95,6 +95,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: google-share-links-${{ github.run_number }}
-          path: links.txt
-          if-no-files-found: warn
+          path: |
+            links.txt
+            share-link-run.txt
+          if-no-files-found: error
           retention-days: 30
