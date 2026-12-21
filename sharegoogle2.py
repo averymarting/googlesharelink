@@ -478,6 +478,11 @@ def main():
         f"Output file: {OUTPUT_FILE.resolve()}\n",
         encoding="utf-8",
     )
+    if new_links == 0:
+        raise RuntimeError(
+            "No share.google link was captured. Check Google app availability, "
+            "in-app page opening, and the 'Shorten links to web pages' setting."
+        )
     print("\n[+] COMPLETED!", flush=True)
     print("[+] File:", OUTPUT_FILE.resolve())
 
@@ -486,9 +491,11 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\n[!] Stopped.")
-    except subprocess.TimeoutExpired:
-        print("\n[ERROR] adb command timed out. Check the device connection.")
+        print("\n[!] Stopped.", flush=True)
+        raise SystemExit(130)
+    except subprocess.TimeoutExpired as error:
+        print("\n[ERROR] adb command timed out. Check the device connection.", flush=True)
+        raise SystemExit(1) from error
     except Exception as error:
-        print("\n[ERROR]", repr(error))
-        
+        print("\n[ERROR]", repr(error), flush=True)
+        raise
