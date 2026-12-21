@@ -79,38 +79,59 @@ def start_failed(output):
 
 
 def open_url(query):
-    """Submit a query/URL to Google Search app only (no browser intents)."""
+    """Open the Google Search app itself, then submit the target in its own search UI."""
     if not query.strip():
         print("[-] Empty Google Search query.", flush=True)
         return False
-
     if not package_installed(PACKAGE):
         print(f"[-] Required Google app package is not installed: {PACKAGE}", flush=True)
         return False
 
-    # Google Search does not expose a generic HTTP(S) VIEW handler on this
-    # emulator. Use its WEB_SEARCH action and explicitly target the Google app.
-    result = adb(
-        "shell", "am", "start", "-W",
-        "-a", "android.intent.action.WEB_SEARCH",
-        "-p", PACKAGE,
-        "--es", "query", query,
-    )
-    output = (result.stdout or "") + (result.stderr or "")
-    print(output.strip(), flush=True)
+    # Do not send WEB_SEARCH/VIEW intents: Android was routing those to Chrome's
+    # first-run screen on the hosted emulator. Launch the Google app directly.
+    launch = adb("shell", "monkey", "-p", PACKAGE, "-c",
+                 "android.intent.category.LAUNCHER", "1")
+    print((launch.stdout or launch.stderr or "").strip(), flush=True)
+    time.sleep(4)
 
-    if result.returncode != 0 or start_failed(output):
-        print("[-] Google app rejected the WEB_SEARCH request. Browser fallback is disabled.", flush=True)
+    # Find the app's own search control by its accessibility label.
+    search_patterns = [
+        r"^search$", r"^search google$", r"^search here$",
+        r"^search\s+anything$", r"^google search$",
+    ]
+    bounds = None
+    for _ in range(8):
+        root = dump_ui()
+        bounds = find_node(root, search_patterns)
+        if bounds:
+            break
+        time.sleep(1.5)
+
+    if not bounds:
+        debug_screen("Google app home (search field not found)")
+        print("[-] Google app opened, but its in-app search field was not exposed.", flush=True)
         return False
 
-    time.sleep(1)
+    tap_bounds(bounds)
+    time.sleep(0.7)
+    # adb input text requires spaces to be encoded as %s.
+    escaped = query.replace("%", "%25").replace(" ", "%s").replace("&", "\\&")
+    typed = adb("shell", "input", "text", escaped)
+    if typed.returncode != 0:
+        print("[-] Could not type into the Google app search field.", flush=True)
+        return False
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+    time.sleep(WAIT_AFTER_SEARCH)
+
+    # Confirm we remain inside the Google Search app, not Chrome or another browser.
     focused = adb("shell", "dumpsys", "activity", "activities")
     focus_text = (focused.stdout or "") + (focused.stderr or "")
-    if PACKAGE not in focus_text and not ("Status: ok" in output or "Activity:" in output):
-        print("[-] Could not confirm that Google app received the search request.", flush=True)
+    if PACKAGE not in focus_text:
+        debug_screen("after Google app search")
+        print("[-] Search left the Google app; refusing to use a browser fallback.", flush=True)
         return False
 
-    print("[+] Search request sent to the Google app.", flush=True)
+    print("[+] Target submitted through the Google app's own search interface.", flush=True)
     return True
 
 
