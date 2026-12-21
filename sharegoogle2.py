@@ -242,51 +242,77 @@ def wait_and_tap(patterns, what):
 # --------------------------------------------------------------------------
 # Steps
 # --------------------------------------------------------------------------
+def foreground_package():
+    """Return the Android foreground package without launching any browser."""
+    r = adb("shell", "dumpsys", "activity", "activities")
+    output = (r.stdout or "") + (r.stderr or "")
+    for pattern in (
+        r"topResumedActivity=.*? ([A-Za-z0-9_.]+)/",
+        r"mResumedActivity:.*? ([A-Za-z0-9_.]+)/",
+        r"ResumedActivity:.*? ([A-Za-z0-9_.]+)/",
+    ):
+        match = re.search(pattern, output)
+        if match:
+            return match.group(1)
+    return None
+
+
+def require_google_foreground(where):
+    package = foreground_package()
+    if package and package != PACKAGE:
+        print(f"[-] Refusing browser/app handoff at {where}; foreground package is {package}.", flush=True)
+        return False
+    if package is None:
+        print(f"[!] Could not identify foreground package at {where}; continuing only with Google-app UI.", flush=True)
+    return True
+
+
 def open_result(query):
-    """From the results page, open the site."""
+    """Open the matching Google result inside Google app, never a browser."""
+    host = urllib.parse.urlparse(query).netloc.lower().removeprefix("www.")
     for _ in range(UI_RETRIES):
-        b = find_result_node(dump_ui(), query)
+        root = dump_ui()
+        b = find_result_node(root, query)
         if b:
             tap_bounds(b)
-            print("[+] Tapped search result", flush=True)
+            print("[+] Tapped matching Google result/Visit suggestion", flush=True)
             time.sleep(WAIT_AFTER_OPEN)
+            if not require_google_foreground("after opening target"):
+                debug_screen("browser handoff blocked")
+                return False
             return True
+        for label, desc, bounds in labelled_nodes(root):
+            text = (label + " " + desc).lower()
+            if host and host in text and ("visit" in text or "open" in text):
+                tap_bounds(bounds)
+                time.sleep(WAIT_AFTER_OPEN)
+                return require_google_foreground("after tapping Visit")
         time.sleep(UI_RETRY_DELAY)
-
-    debug_screen("results page")
-
-    print("[-] Matching result was not found in the Google app results.", flush=True)
+    debug_screen("Google app search results")
+    print("[-] No matching target result/Visit suggestion was exposed by Google app.", flush=True)
     return False
 
 
 def tap_share():
+    if not require_google_foreground("before sharing"):
+        return False
     root = dump_ui()
-
-    # 1) Share icon found by its label
     b = find_node(root, SHARE_PATTERNS)
     if b:
         tap_bounds(b)
-        print("[+] Tapped: Share icon", flush=True)
+        print("[+] Tapped Google app in-page Share action", flush=True)
         return True
-
-    # 2) Share inside the three-dot menu (normal browser)
     menu = find_node(root, MENU_PATTERNS)
     if menu:
         tap_bounds(menu)
-        print("[+] Opened menu", flush=True)
         time.sleep(1)
-        if wait_and_tap(SHARE_PATTERNS, "Share (menu)"):
+        if wait_and_tap(SHARE_PATTERNS, "Google app Share (menu)"):
             return True
-        debug_screen("menu")
+        debug_screen("Google app page menu")
         press_back()
-
-    # 3) Fall back to the icon's screen position (custom-tab toolbar)
-    debug_screen("page toolbar")
-    w, h = screen_size()
-    x, y = int(w * SHARE_ICON_RATIO[0]), int(h * SHARE_ICON_RATIO[1])
-    adb("shell", "input", "tap", str(x), str(y))
-    print(f"[+] Tapped Share icon by position ({x},{y})", flush=True)
-    return True
+    debug_screen("Google app page toolbar")
+    print("[-] Google app Share control was not found; refusing coordinate taps or browser fallback.", flush=True)
+    return False
 
 
 def read_share_text():
@@ -359,35 +385,35 @@ def get_clipboard():
 # Main flow
 # --------------------------------------------------------------------------
 def search_and_copy(query):
-    print(f"\\n[+] Opening target: {query}", flush=True)
-
-    # Always submit the target to Google Search app using WEB_SEARCH.
-    # For URL targets, select the matching result to open it in Google's
-    # in-app experience before invoking Share.
+    print(f"\\n[+] Opening target in Google app only: {query}", flush=True)
     if not open_url(query):
         print("[-] Google app search request failed.", flush=True)
         return None
     time.sleep(WAIT_AFTER_SEARCH)
-    if not find_node(dump_ui(), SHARE_PATTERNS) and not open_result(query):
-        print("[-] Could not open the target result inside the Google app.", flush=True)
+    if not open_result(query):
+        print("[-] Could not open the target inside the Google app.", flush=True)
         return None
-
-    # Open the Android share sheet, read its visible URL, then copy it.
     if not tap_share():
-        print("[-] Could not open the Share sheet.", flush=True)
+        print("[-] Could not open Google app's in-page Share sheet.", flush=True)
         return None
-    time.sleep(1.5)
+    time.sleep(2)
     preview = read_share_text()
-
     if not tap_copy():
-        print("[-] Could not find the Copy button.", flush=True)
-        debug_screen("share sheet")
+        print("[-] Copy action was not exposed by the Google share sheet.", flush=True)
+        debug_screen("Google share sheet")
         press_back()
         return clean_share_text(preview)
-
-    time.sleep(1)
-    clip = clean_share_text(get_clipboard())
-    return clip or clean_share_text(preview)
+    for _ in range(5):
+        time.sleep(0.8)
+        clip = clean_share_text(get_clipboard())
+        if clip:
+            return clip
+    visible = clean_share_text(preview)
+    if visible:
+        return visible
+    print("[-] No share.google URL was exposed. Check that 'Shorten links to web pages' is ON in Google app settings.", flush=True)
+    debug_screen("Google share sheet after Copy")
+    return None
 
 
 def main():
